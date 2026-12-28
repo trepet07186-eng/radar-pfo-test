@@ -363,7 +363,7 @@ window.addEventListener('resize', renderMap);
 async function refreshRadar(manual) {
   const box = document.getElementById('status-box');
   if (manual) box.style.opacity = '0.6';
-  const rawU = "https://raw." + "githubusercontent." + "com/trepet07186-eng/radar-pfo-web/main/radar_state.json?t=" + Date.now();
+  const rawU = "https://raw." + "githubusercontent." + "com/trepet07186-eng/radar-pfo-test/main/radar_state.json?t=" + Date.now();
   let data = null;
   for (const u of [rawU, "radar_state.json?t=" + Date.now()]) {
     try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) { data = await r.json(); break; } } catch (e) {}
@@ -380,7 +380,7 @@ async function refreshRadar(manual) {
 }
 
 async function fetchJsonSafe(fname) {
-  const rawU = "https://raw." + "githubusercontent." + "com/trepet07186-eng/radar-pfo-web/main/" + fname + "?t=" + Date.now();
+  const rawU = "https://raw." + "githubusercontent." + "com/trepet07186-eng/radar-pfo-test/main/" + fname + "?t=" + Date.now();
   try {
     const r = await fetch(rawU, { cache: 'no-store' });
     if (r.ok) { const d = await r.json(); return Array.isArray(d.targets) ? d.targets : []; }
@@ -539,3 +539,4 @@ window.__radarOnlineCb = function(d) {
 })();
 </script>
 </body>
+
