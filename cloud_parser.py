@@ -153,7 +153,7 @@ def fetch_channel_6h(slug, max_pages=8):
                 clean = re.sub(r'<div[^>]*tgme_widget_message_reactions[^>]*>[\s\S]*?</div>', ' ', raw_html_body)
                 clean = re.sub(r'<span[^>]*tgme_reaction[^>]*>[\s\S]*?</span>', ' ', clean)
                 clean = re.sub(r'<br\s*/?>', ' ', clean)
-                clean = re.sub(r'<div\s+class=[\"\x27]?tgme_widget_message_info[\s\S]*$', ' ', clean)
+                clean = re.sub(r'<div\s+class=["\x27]?tgme_widget_message_info[\s\S]*$', ' ', clean)
                 clean = re.sub(r'<[^>]*>?$', ' ', re.sub(r'<[^>]+>', ' ', clean))
                 clean = re.sub(r'(?:Карта\s+опасностей\s*[-–—]\s*)?radar-vrv\.ru', '', clean, flags=re.I)
                 clean = re.sub(r'\s+', ' ', clean).strip()
@@ -339,6 +339,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
