@@ -230,7 +230,7 @@ def main():
         if not locations:
             continue
         if is_cancel:
-            c_is_missile = ("ракетн" in text_lower)
+            c_is_missile = True if "ракетн" in text_lower else (False if any(w in text_lower for w in ("бпла", "беспилот")) else None)
             for (lat, lon, loc_name) in locations:
                 rad_km = 130.0 if any(w in text_lower for w in ("област", "край", "республик", "крым", "лнр", "днр")) else 25.0
                 cancel_events.append((lat, lon, rad_km, post_dt, c_is_missile))
@@ -290,7 +290,7 @@ def main():
                 continue
             p_is_m = bool(p.get("is_missile_alert", False))
             for (clat, clon, rad_km, c_dt, c_is_m) in cancel_events:
-                if p_is_m != c_is_m:
+                if c_is_m is not None and p_is_m != c_is_m:
                     continue
                 if haversine_km(p["lat"], p["lon"], clat, clon) <= rad_km and p["_dt"] <= c_dt:
                     p["state"] = "faded"
@@ -349,6 +349,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
