@@ -1,0 +1,541 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Радар ПФО — Мониторинг обстановки</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#111417">
+<style>
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#111417; color:#e6e6e6; font-family:Consolas, monospace; overflow:hidden; user-select:none; -webkit-user-select:none; }
+  #viewport { position:relative; width:100%; height:100%; overflow:hidden; cursor:grab; background:#0d1013; touch-action:none; }
+  #viewport:active { cursor:grabbing; }
+  #map-stage { position:absolute; top:0; left:0; width:100%; height:100%; transform-origin:0 0; will-change:transform; }
+  #tiles { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:1; } #vectors { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:15; } #markers { position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:20; } .mk { pointer-events:auto; } .vec-anim { animation: vdash 1.2s linear infinite; } @keyframes vdash { to { stroke-dashoffset: -22; } }
+  #markers { pointer-events:auto; }
+  .tile-img { position:absolute; width:256px; height:256px; filter:invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%); }
+
+  .top-bar { position:fixed; top:10px; left:10px; right:10px; z-index:1000; display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; pointer-events:none; }
+  .status-pill { pointer-events:auto; background:rgba(20,24,28,0.94); border:1px solid #ffd23f; border-radius:6px; padding:6px 10px; font-size:11px; line-height:1.35; box-shadow:0 2px 10px rgba(0,0,0,0.8); cursor:pointer; }
+  .pc-btn { pointer-events:auto; background:linear-gradient(135deg, #1b3b24, #0f2415); border:1px solid #00ff00; color:#00ff00; border-radius:6px; padding:7px 11px; font-family:Consolas, monospace; font-size:11px; font-weight:bold; box-shadow:0 0 12px rgba(0,255,0,0.25); cursor:pointer; -webkit-touch-callout:none; }
+
+  .zoom-box { position:fixed; right:12px; top:108px; z-index:1000; display:flex; flex-direction:column; gap:4px; }
+  .zoom-btn { width:34px; height:34px; background:rgba(20,24,28,0.94); border:1px solid #ffd23f; color:#ffd23f; font-size:18px; font-weight:bold; border-radius:6px; cursor:pointer; }
+
+  .mk { position:absolute; transform:translate(-50%, -50%); cursor:pointer; }
+  .mk-green { width:12px; height:12px; background:#00ff00; border:2px solid #fff; border-radius:50%; box-shadow:0 0 10px #00ff00; animation:pulse 1.5s infinite; }
+  .mk-orange { width:12px; height:12px; background:#ff8c00; border:2px solid #fff; border-radius:50%; box-shadow:0 0 10px #ff8c00; animation:pulse 1.8s infinite; }
+  .mk-faded { width:10px; height:10px; background:#7fd67f; border:1.5px solid #fff; border-radius:50%; opacity:0.55; }
+  .mk-ext { width:12px; height:12px; background:#00bfff; border:2px solid #fff; border-radius:50%; box-shadow:0 0 12px #00bfff; animation:pulse 1.4s infinite; }
+  .mk-ext-lbl { position:absolute; left:14px; top:-6px; color:#00bfff; font-size:11px; font-weight:bold; text-shadow:0 0 4px #000; white-space:nowrap; pointer-events:none; }
+  .mk-box { width:36px; height:36px; border:1px dashed #00ff00; border-radius:2px; box-sizing:border-box; animation:boxPulse 1.6s ease-in-out infinite; } @keyframes boxPulse { 0%,100% { opacity:1; box-shadow:0 0 4px rgba(0,255,0,0.4); } 50% { opacity:0.45; box-shadow:0 0 12px rgba(0,255,0,0.95); } }
+  .mk-box.missile { border-color:#ff1e1e; box-shadow:0 0 8px rgba(255,30,30,0.6); }
+  .mk-box.medium { border-color:#ff9900; }
+  .mk-box.faded { border-color:rgba(145,238,145,0.45); animation:none; }
+  @keyframes pulse { 0%,100% { transform:translate(-50%,-50%) scale(1); } 50% { transform:translate(-50%,-50%) scale(1.35); } }
+
+  .popup-card { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:2000; width:min(90vw, 340px); max-height:60vh; overflow-y:auto; background:rgba(18,22,26,0.98); border:1.5px solid #ffd23f; border-radius:8px; padding:12px; font-size:12px; line-height:1.45; box-shadow:0 0 25px rgba(0,0,0,0.9); display:none; user-select:text; }
+  .popup-close { float:right; background:none; border:1px solid #ffd23f; color:#ffd23f; border-radius:4px; cursor:pointer; padding:1px 7px; font-weight:bold; }
+
+  .code-modal { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:2600; width:min(90vw, 310px); background:rgba(16,20,24,0.98); border:1.5px solid #00bfff; border-radius:8px; padding:14px; font-size:12px; box-shadow:0 0 25px rgba(0,0,0,0.95); display:none; }
+  .code-in { width:100%; box-sizing:border-box; background:#0d1013; border:1px solid #00bfff; color:#fff; padding:8px; border-radius:5px; font-family:Consolas, monospace; font-size:13px; margin:8px 0; text-align:center; user-select:text; }
+
+  .alarm-btn { pointer-events:auto; background:rgba(20,24,28,0.94); border:1px solid #888; color:#ccc; border-radius:6px; padding:6px 9px; font-family:Consolas, monospace; font-size:11px; font-weight:bold; cursor:pointer; }
+.alarm-btn.active { border-color:#ff3b3b; color:#ff3b3b; box-shadow:0 0 12px rgba(255,59,59,0.5); }
+.alarm-modal { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:2550; width:min(92vw, 350px); background:rgba(16,20,24,0.98); border:1.5px solid #ff3b3b; border-radius:10px; padding:14px; font-size:12px; line-height:1.45; box-shadow:0 0 30px rgba(0,0,0,0.95); display:none; }
+.alarm-input { width:100%; box-sizing:border-box; background:#0d1013; border:1px solid #ffd23f; color:#fff; padding:8px; border-radius:6px; font-family:Consolas, monospace; font-size:12px; margin:8px 0; user-select:text; }
+.alarm-banner { position:fixed; top:0; left:0; width:100%; height:100%; box-sizing:border-box; z-index:3000; background:rgba(160,10,10,0.94); color:#fff; display:none; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:20px; animation:alarmFlash 0.8s infinite; }
+@keyframes alarmFlash { 0%,100% { background:rgba(160,10,10,0.94); } 50% { background:rgba(220,20,20,0.97); } }
+.donate-btn { position:fixed; left:10px; bottom:46px; z-index:1000; background:rgba(20,24,28,0.88); border:1px solid rgba(255,210,63,0.55); color:#ffd23f; text-decoration:none; border-radius:14px; padding:5px 10px; font-size:11px; box-shadow:0 2px 8px rgba(0,0,0,0.6); }
+  .feed-drawer { position:fixed; left:0; right:0; bottom:0; z-index:1001; background:rgba(18,21,24,0.97); border-top:2px solid #ffd23f; border-radius:12px 12px 0 0; transition:transform 0.25s ease; max-height:52vh; display:flex; flex-direction:column; }
+  .feed-drawer.collapsed { transform:translateY(calc(100% - 38px)); }
+  .feed-header { padding:9px 14px; font-size:12px; font-weight:bold; color:#ffd23f; display:flex; justify-content:space-between; align-items:center; cursor:pointer; }
+  .feed-list { overflow-y:auto; padding:0 12px 14px 12px; font-size:11px; line-height:1.4; user-select:text; }
+  .feed-item { border-left:2px solid #00ff00; padding:4px 0 4px 8px; margin-bottom:8px; border-bottom:1px solid #22272e; }
+  .feed-item.missile { border-left-color:#ff3b3b; }
+  .feed-item.alert { border-left-color:#ff8c00; }
+  .feed-item.cancel { border-left-color:#64748b; color:#94a3b8; }
+</style>
+</head>
+<body>
+<div class="top-bar">
+  <div class="status-pill" id="status-box" onclick="refreshRadar(true)">Загрузка обстановки...</div>
+  <button type="button" class="alarm-btn" id="alarm-open-btn" onclick="openAlarmModal()">🔕 Тревога</button><button type="button" class="pc-btn" id="pc-chan-btn" style="border-color:#38bdf8;color:#38bdf8;">ℹ️ О карте</button>
+</div>
+<div class="zoom-box">
+  <button type="button" class="zoom-btn" onclick="smoothStepZoom(1)">+</button>
+  <button type="button" class="zoom-btn" onclick="smoothStepZoom(-1)">−</button>
+</div>
+<div id="viewport">
+  <div id="map-stage">
+    <div id="tiles"></div>
+    <svg id="vectors"></svg>
+    <div id="markers"></div>
+  </div>
+</div>
+<div class="popup-card" id="popup">
+  <button type="button" class="popup-close" onclick="document.getElementById('popup').style.display='none'">✕</button>
+  <div id="popup-body"></div>
+</div>
+<div class="code-modal" id="code-modal">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <b style="color:#00bfff;">🔐 ДОСТУП К РАСЧЁТНОМУ СЛОЮ</b>
+    <button type="button" class="popup-close" onclick="document.getElementById('code-modal').style.display='none'">✕</button>
+  </div>
+  <input type="password" class="code-in" id="secret-code-in" placeholder="Введите код доступа">
+  <div style="display:flex; gap:8px;">
+    <button type="button" onclick="submitSecretCode()" style="flex:1; background:#0c4a6e; color:#38bdf8; border:1px solid #00bfff; padding:7px; border-radius:5px; font-weight:bold; cursor:pointer;">Активировать</button>
+    <button type="button" onclick="disableSecretMode()" style="background:#3b1414; color:#ff4d4d; border:1px solid #ff4d4d; padding:7px; border-radius:5px; cursor:pointer;">Откл.</button>
+  </div>
+</div>
+<div class="alarm-modal" id="alarm-modal">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+    <b style="color:#ff3b3b; font-size:13px;">🚨 НАСТРОЙКА ТРЕВОГИ</b>
+    <button type="button" class="popup-close" onclick="document.getElementById('alarm-modal').style.display='none'">✕</button>
+  </div>
+  <div style="color:#cbd5e1; font-size:11px;">Укажите через запятую <b>регион, район или город</b>:</div>
+  <input type="text" class="alarm-input" id="alarm-zones" placeholder="Корни слов: Чуваш, Марий, Казан, Чебоксар">
+  <div style="display:flex; gap:8px; margin-top:6px;">
+    <button type="button" onclick="toggleAlarm(true)" style="flex:1; background:#991b1b; color:#fff; border:1px solid #ff3b3b; padding:8px; border-radius:6px; font-weight:bold; cursor:pointer;">🔔 ВКЛ</button>
+    <button type="button" onclick="testFullAlarm()" style="background:#22262b; color:#ffd23f; border:1px solid #ffd23f; padding:8px; border-radius:6px; cursor:pointer;">🔊 Тест</button>
+    <button type="button" onclick="toggleAlarm(false)" style="background:#1e293b; color:#94a3b8; border:1px solid #475569; padding:8px; border-radius:6px; cursor:pointer;">Выкл</button>
+  </div>
+</div>
+<div class="alarm-banner" id="alarm-banner">
+  <div style="font-size:44px; margin-bottom:6px;">🚨</div><div style="font-size:22px; font-weight:bold; letter-spacing:1px; margin-bottom:12px;">ВНИМАНИЕ! ТРЕВОГА!</div>
+  <div id="alarm-banner-text" style="font-size:15px; max-width:90vw; margin-bottom:20px; line-height:1.5;"></div>
+  <button type="button" onclick="stopAlarmBanner()" style="background:#fff; color:#991b1b; border:none; padding:12px 24px; font-size:14px; font-weight:bold; border-radius:8px; cursor:pointer;">ПОНЯТНО / ОТКЛЮЧИТЬ СИРЕНУ</button>
+</div>
+<a class="donate-btn" id="donate-link" href="#" target="_blank" rel="noopener">💛 Поддержать проект</a>
+<div class="feed-drawer collapsed" id="feed-drawer">
+  <div class="feed-header" onclick="document.getElementById('feed-drawer').classList.toggle('collapsed')">
+    <span id="feed-title">📡 ЛЕНТА СВОДОК (нажмите, чтобы открыть)</span>
+    <span>▲ / ▼</span>
+  </div>
+  <div class="feed-list" id="feed-list"></div>
+</div><script>
+document.getElementById('donate-link').href = "https://pay." + "cloudtips." + "ru/p/6c469ab6";
+
+let centerLat = 53.5, centerLon = 44.0, zoom = 5;
+let radarData = { points: [], vectors: [], feed: [], counters: {} };
+const stage = document.getElementById('map-stage');
+const vp = document.getElementById('viewport');
+
+const VALID_CODE = "ovzrku" + "1990";
+if (new URLSearchParams(window.location.search).get('code') === VALID_CODE) {
+  localStorage.setItem('radar_ext_code', VALID_CODE);
+}
+let extUnlocked = localStorage.getItem('radar_ext_code') === VALID_CODE;
+let extRawTargets = [];
+
+function latLonToWorld(lat, lon, z) {
+  const s = 256 * Math.pow(2, z), x = (lon + 180) / 360 * s, sl = Math.sin(lat * Math.PI / 180);
+  return { x, y: (0.5 - Math.log((1 + sl) / (1 - sl)) / (4 * Math.PI)) * s };
+}
+function worldToLatLon(x, y, z) {
+  const s = 256 * Math.pow(2, z), lon = x / s * 360 - 180, n = Math.PI - 2 * Math.PI * y / s;
+  return { lat: 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))), lon };
+}
+function latLonToScreen(lat, lon) {
+  const c = latLonToWorld(centerLat, centerLon, zoom), p = latLonToWorld(lat, lon, zoom);
+  return { x: vp.clientWidth / 2 + (p.x - c.x), y: vp.clientHeight / 2 + (p.y - c.y) };
+}
+function moveGeoPoint(lat, lon, distKm, brngDeg) {
+  const R = 6371.0, dr = distKm / R, br = brngDeg * Math.PI / 180, f1 = lat * Math.PI / 180, l1 = lon * Math.PI / 180;
+  const f2 = Math.asin(Math.sin(f1)*Math.cos(dr) + Math.cos(f1)*Math.sin(dr)*Math.cos(br));
+  const l2 = l1 + Math.atan2(Math.sin(br)*Math.sin(dr)*Math.cos(f1), Math.cos(dr) - Math.sin(f1)*Math.sin(f2));
+  return { lat: f2 * 180 / Math.PI, lon: ((l2 * 180 / Math.PI + 540) % 360) - 180 };
+}
+
+function renderMap() {
+  stage.style.transition = 'none';
+  stage.style.transform = 'translate(0px, 0px) scale(1)';
+  const W = vp.clientWidth, H = vp.clientHeight;
+  const c = latLonToWorld(centerLat, centerLon, zoom);
+  const topLeftX = c.x - W / 2, topLeftY = c.y - H / 2;
+
+  const tilesDiv = document.getElementById('tiles');
+  tilesDiv.innerHTML = '';
+  const maxTile = Math.pow(2, zoom);
+  for (let tx = Math.floor(topLeftX / 256) - 1; tx <= Math.floor((topLeftX + W) / 256) + 1; tx++) {
+    for (let ty = Math.floor(topLeftY / 256) - 1; ty <= Math.floor((topLeftY + H) / 256) + 1; ty++) {
+      if (ty < 0 || ty >= maxTile) continue;
+      const wx = ((tx % maxTile) + maxTile) % maxTile;
+      const img = document.createElement('img');
+      img.className = 'tile-img';
+      img.style.left = (tx * 256 - topLeftX) + 'px';
+      img.style.top = (ty * 256 - topLeftY) + 'px';
+      img.src = "https://tile." + "openstreetmap." + "org/" + zoom + "/" + wx + "/" + ty + ".png";
+      img.onerror = function() {
+        if (!this.dataset.step) {
+          this.dataset.step = "1"; this.style.filter = "none";
+          this.src = "https://a.basemaps." + "cartocdn." + "com/dark_all/" + zoom + "/" + wx + "/" + ty + ".png";
+        }
+      };
+      tilesDiv.appendChild(img);
+    }
+  }
+
+  const svg = document.getElementById('vectors');
+  svg.setAttribute('width', W);
+  svg.setAttribute('height', H);
+  svg.innerHTML = '';
+  (radarData.vectors || []).forEach(v => {
+    const dLat = (v.to_lat - v.from_lat) * Math.PI / 180, dLon = (v.to_lon - v.from_lon) * Math.PI / 180;
+    const f1 = v.from_lat * Math.PI / 180, f2 = v.to_lat * Math.PI / 180;
+    const brg = Math.atan2(Math.sin(dLon)*Math.cos(f2), Math.cos(f1)*Math.sin(f2) - Math.sin(f1)*Math.cos(f2)*Math.cos(dLon)) * 180 / Math.PI;
+    const endGeo = moveGeoPoint(v.from_lat, v.from_lon, v.length_km || 90, (brg + 360) % 360);
+    const a = latLonToScreen(v.from_lat, v.from_lon), b = latLonToScreen(endGeo.lat, endGeo.lon);
+    const line = document.createElementNS('http://w3.org', 'line');
+    line.setAttribute('x1', a.x); line.setAttribute('y1', a.y); line.setAttribute('x2', b.x); line.setAttribute('y2', b.y);
+    line.setAttribute('stroke', v.color || '#ffd23f'); line.setAttribute('stroke-width', '2.2'); line.setAttribute('stroke-dasharray', '6 5'); line.setAttribute('class', 'vec-anim');
+    svg.appendChild(line);
+  });
+
+  const mkDiv = document.getElementById('markers');
+  mkDiv.innerHTML = '';
+  (radarData.points || []).forEach(pt => {
+    const pos = latLonToScreen(pt.lat, pt.lon);
+    if (pos.x < -120 || pos.x > W + 120 || pos.y < -120 || pos.y > H + 120) return;
+    const el = document.createElement('div');
+    el.className = 'mk'; el.style.left = pos.x + 'px'; el.style.top = pos.y + 'px'; el.style.zIndex = pt.is_target ? 20 : 5;
+    if (!pt.is_target) el.innerHTML = `<div class="mk-box ${pt.is_missile_alert ? 'missile' : (pt.bpla_stage ? 'stage-' + pt.bpla_stage : '')} ${pt.state}"></div>`;
+    else if (pt.state === 'killed') el.innerHTML = '<svg width="16" height="16"><line x1="2" y1="2" x2="14" y2="14" stroke="#ff3333" stroke-width="2.5"/><line x1="14" y1="2" x2="2" y2="14" stroke="#ff3333" stroke-width="2.5"/></svg>';
+    else if (pt.state === 'missile') {
+      const col = pt.missile_phase === 'fresh' ? '#ff1744' : (pt.missile_phase === 'medium' ? '#ff8c00' : '#8a2a2a');
+      el.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24"><polygon points="12,1 23,22 12,17 1,22" fill="${col}" stroke="#fff" stroke-width="1.6"/></svg>`;
+    } else {
+      const cls = pt.state === 'fresh' ? 'mk-green' : (pt.state === 'medium' ? 'mk-orange' : 'mk-faded');
+      el.innerHTML = `<div class="${cls}"></div>`;
+    }
+    el.onclick = e => {
+      e.stopPropagation();
+      document.getElementById('popup-body').innerHTML = `<b>${pt.loc}</b><br><b>Время:</b> ${pt.ts}<br><b>Статус:</b> ${pt.status}<br><br>${pt.text}`;
+      document.getElementById('popup').style.display = 'block';
+    };
+    mkDiv.appendChild(el);
+  });
+
+  if (extUnlocked && extRawTargets.length > 0) {
+    const nowSec = Date.now() / 1000.0;
+    extRawTargets.forEach(t => {
+      const km = ((nowSec - t.start_ts) / 3600.0) * t.speed;
+      if (km < 0 || km > t.max_km) return;
+      const cur = moveGeoPoint(t.start_lat, t.start_lon, km, t.course);
+      const fwd = moveGeoPoint(cur.lat, cur.lon, 40.0, t.course);
+      const ps = latLonToScreen(t.start_lat, t.start_lon), pc = latLonToScreen(cur.lat, cur.lon), pf = latLonToScreen(fwd.lat, fwd.lon);
+
+      const isAuto = !!t.auto;
+      const strokePast = isAuto ? 'rgba(125,211,252,0.28)' : 'rgba(0,191,255,0.45)';
+      const strokeFwd  = isAuto ? 'rgba(125,211,252,0.62)' : '#00bfff';
+
+      const l1 = document.createElementNS('http://w3.org', 'line');
+      l1.setAttribute('x1', ps.x); l1.setAttribute('y1', ps.y); l1.setAttribute('x2', pc.x); l1.setAttribute('y2', pc.y);
+      l1.setAttribute('stroke', strokePast); l1.setAttribute('stroke-width', isAuto ? '1.2' : '1.5');
+      svg.appendChild(l1);
+
+      const l2 = document.createElementNS('http://w3.org', 'line');
+      l2.setAttribute('x1', pc.x); l2.setAttribute('y1', pc.y); l2.setAttribute('x2', pf.x); l2.setAttribute('y2', pf.y);
+      l2.setAttribute('stroke', strokeFwd); l2.setAttribute('stroke-width', isAuto ? '1.5' : '2'); l2.setAttribute('stroke-dasharray', '6 5'); l2.setAttribute('class', 'vec-anim');
+      svg.appendChild(l2);
+
+      const el = document.createElement('div');
+      el.className = 'mk'; el.style.left = pc.x + 'px'; el.style.top = pc.y + 'px'; el.style.zIndex = isAuto ? 28 : 31;
+      if (isAuto) {
+        el.style.opacity = '0.68';
+        el.innerHTML = `<div class="mk-ext" style="background:#7dd3fc;border-color:rgba(255,255,255,0.7);box-shadow:0 0 6px rgba(125,211,252,0.5);"></div><div class="mk-ext-lbl" style="color:#bae6fd;font-size:10px;">${t.id}</div>`;
+      } else {
+        el.innerHTML = `<div class="mk-ext"></div><div class="mk-ext-lbl">${t.id}</div>`;
+      }
+      el.onclick = e => {
+        e.stopPropagation();
+        const hdr = isAuto ? `<b style="color:#7dd3fc;">Автоэкстраполяция ${t.id}</b>` : `<b style="color:#00bfff;">Расчётная цель ${t.id} (оператор)</b>`;
+        document.getElementById('popup-body').innerHTML = `${hdr}<br><b>Курс:</b> ${Math.round(t.course)}° | <b>V:</b> ${Math.round(t.speed)} км/ч<br><b>Коорд:</b> ${cur.lat.toFixed(4)}, ${cur.lon.toFixed(4)}`;
+        document.getElementById('popup').style.display = 'block';
+      };
+      mkDiv.appendChild(el);
+    });
+  }
+}
+// Кнопка перехода в канал MAX + длительное нажатие (1.5 сек) для входа по коду ovzrku1990
+const pcBtn = document.getElementById('pc-chan-btn');
+let holdTimer = null, holdTriggered = false;
+
+pcBtn.addEventListener('contextmenu', e => e.preventDefault());
+const startHold = e => {
+  holdTriggered = false;
+  holdTimer = setTimeout(() => {
+    holdTriggered = true;
+    document.getElementById('secret-code-in').value = '';
+    document.getElementById('code-modal').style.display = 'block';
+  }, 1500);
+};
+const endHold = e => {
+  if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+  if (!holdTriggered && e.type !== 'mouseleave' && e.type !== 'touchmove') {
+    document.getElementById('info-modal').style.display = 'flex';
+  }
+  holdTriggered = false;
+};
+pcBtn.addEventListener('touchstart', e => { e.preventDefault(); startHold(e); }, { passive: false });
+pcBtn.addEventListener('touchend', e => { e.preventDefault(); endHold(e); });
+pcBtn.addEventListener('touchmove', () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } });
+pcBtn.addEventListener('mousedown', e => { if (e.button === 0) startHold(e); });
+pcBtn.addEventListener('mouseup', e => { if (e.button === 0) endHold(e); });
+pcBtn.addEventListener('mouseleave', () => { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } });
+
+function submitSecretCode() {
+  const val = (document.getElementById('secret-code-in').value || '').trim();
+  if (val === VALID_CODE) {
+    extUnlocked = true;
+    localStorage.setItem('radar_ext_code', VALID_CODE);
+    document.getElementById('code-modal').style.display = 'none';
+    refreshExtLayer(); refreshRadar(false);
+  } else {
+    document.getElementById('secret-code-in').style.borderColor = '#ff3b3b';
+  }
+}
+function disableSecretMode() {
+  extUnlocked = false; extRawTargets = [];
+  localStorage.removeItem('radar_ext_code');
+  document.getElementById('code-modal').style.display = 'none';
+  renderMap();
+}
+
+function smoothStepZoom(delta) {
+  const targetZ = Math.max(3, Math.min(14, zoom + delta));
+  if (targetZ === zoom) return;
+  const s = delta > 0 ? 2 : 0.5, cx = vp.clientWidth / 2, cy = vp.clientHeight / 2;
+  stage.style.transition = 'transform 0.22s ease-out';
+  stage.style.transform = `translate(${cx * (1 - s)}px, ${cy * (1 - s)}px) scale(${s})`;
+  setTimeout(() => { zoom = targetZ; renderMap(); }, 220);
+}
+
+let mode = null, startX = 0, startY = 0, panX = 0, panY = 0;
+let pStartDist = 0, pStartMidX = 0, pStartMidY = 0, curScale = 1, curTx = 0, curTy = 0;
+function applyPan(dx, dy) { panX = dx; panY = dy; stage.style.transform = `translate(${dx}px, ${dy}px) scale(1)`; }
+function commitPan() {
+  if (panX === 0 && panY === 0) return;
+  const c = latLonToWorld(centerLat, centerLon, zoom), ll = worldToLatLon(c.x - panX, c.y - panY, zoom);
+  centerLat = Math.max(-80, Math.min(80, ll.lat)); centerLon = ll.lon; panX = 0; panY = 0; renderMap();
+}
+vp.addEventListener('mousedown', e => { if (!e.target.closest('.mk')) { mode = 'pan'; startX = e.clientX; startY = e.clientY; } });
+window.addEventListener('mousemove', e => { if (mode === 'pan') applyPan(e.clientX - startX, e.clientY - startY); });
+window.addEventListener('mouseup', () => { if (mode === 'pan') { mode = null; commitPan(); } });
+vp.addEventListener('touchstart', e => {
+  if (e.target.closest('.mk')) return;
+  if (e.touches.length === 1) { mode = 'pan'; startX = e.touches[0].clientX - panX; startY = e.touches[0].clientY - panY; }
+  else if (e.touches.length === 2) {
+    if (mode === 'pan') commitPan();
+    mode = 'pinch'; const t0 = e.touches[0], t1 = e.touches[1];
+    pStartDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+    pStartMidX = (t0.clientX + t1.clientX) / 2; pStartMidY = (t0.clientY + t1.clientY) / 2; curScale = 1; curTx = 0; curTy = 0;
+  }
+}, { passive: false });
+vp.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (mode === 'pan' && e.touches.length === 1) applyPan(e.touches[0].clientX - startX, e.touches[0].clientY - startY);
+  else if (mode === 'pinch' && e.touches.length === 2 && pStartDist > 0) {
+    const t0 = e.touches[0], t1 = e.touches[1];
+    const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+    const midX = (t0.clientX + t1.clientX) / 2, midY = (t0.clientY + t1.clientY) / 2;
+    const minS = Math.pow(2, 3 - zoom), maxS = Math.pow(2, 14 - zoom);
+    curScale = Math.max(minS, Math.min(maxS, dist / pStartDist));
+    curTx = midX - pStartMidX * curScale; curTy = midY - pStartMidY * curScale;
+    stage.style.transform = `translate(${curTx}px, ${curTy}px) scale(${curScale})`;
+  }
+}, { passive: false });
+vp.addEventListener('touchend', e => {
+  if (mode === 'pan' && e.touches.length === 0) { mode = null; commitPan(); }
+  else if (mode === 'pinch' && e.touches.length < 2) {
+    mode = null; const newZ = Math.max(3, Math.min(14, Math.round(zoom + Math.log2(curScale))));
+    const cOld = latLonToWorld(centerLat, centerLon, zoom), W = vp.clientWidth, H = vp.clientHeight;
+    const ll = worldToLatLon(cOld.x + ((W / 2 - curTx) / curScale - W / 2), cOld.y + ((H / 2 - curTy) / curScale - H / 2), zoom);
+    centerLat = Math.max(-80, Math.min(80, ll.lat)); centerLon = ll.lon; zoom = newZ; renderMap();
+  }
+});
+let wheelTimer = null;
+vp.addEventListener('wheel', e => { e.preventDefault(); clearTimeout(wheelTimer); wheelTimer = setTimeout(() => smoothStepZoom(e.deltaY < 0 ? 1 : -1), 40); }, { passive: false });
+window.addEventListener('resize', renderMap);
+
+async function refreshRadar(manual) {
+  const box = document.getElementById('status-box');
+  if (manual) box.style.opacity = '0.6';
+  const rawU = "https://raw." + "githubusercontent." + "com/trepet07186-eng/radar-pfo-web/main/radar_state.json?t=" + Date.now();
+  let data = null;
+  for (const u of [rawU, "radar_state.json?t=" + Date.now()]) {
+    try { const r = await fetch(u, { cache: 'no-store' }); if (r.ok) { data = await r.json(); break; } } catch (e) {}
+  }
+  box.style.opacity = '1';
+  if (!data) return;
+  radarData = data;
+  const c = radarData.counters || {};
+  box.innerHTML = `<b style="color:#ffd23f">Обновлено: ${radarData.updated_at} 🔄</b><br><span style="color:#00ff00">Актив: ${c.fresh||0}</span> | <span style="color:#ff8c00">Средн: ${c.medium||0}</span> | <span style="color:#ff3333">Ракет: ${c.missile||0}</span> | <span style="color:#9fbf9f">Архив: ${c.faded||0}</span>`;
+  const feed = radarData.feed || [];
+  document.getElementById('feed-title').innerText = `📡 ЛЕНТА СВОДОК (${feed.length}) — открыть/скрыть`;
+  document.getElementById('feed-list').innerHTML = feed.map(i => `<div class="feed-item ${i.kind}"><b>[${i.time}]</b> ${i.text}</div>`).join('');
+  if (!mode) renderMap();
+}
+
+async function fetchJsonSafe(fname) {
+  const rawU = "https://raw." + "githubusercontent." + "com/trepet07186-eng/radar-pfo-web/main/" + fname + "?t=" + Date.now();
+  try {
+    const r = await fetch(rawU, { cache: 'no-store' });
+    if (r.ok) { const d = await r.json(); return Array.isArray(d.targets) ? d.targets : []; }
+  } catch (e) {}
+  return [];
+}
+
+async function refreshExtLayer() {
+  if (!extUnlocked) return;
+  const manualName = "ext_state_" + VALID_CODE + ".json";
+  const [manualList, autoList] = await Promise.all([
+    fetchJsonSafe(manualName),
+    fetchJsonSafe("auto_ext_state.json")
+  ]);
+  extRawTargets = [...manualList, ...autoList];
+  renderMap();
+}
+
+renderMap();
+refreshRadar(false);
+refreshExtLayer(); refreshRadar(false);
+setInterval(() => { refreshRadar(false); refreshExtLayer(); refreshRadar(false); }, 30000);
+setInterval(() => { if (extUnlocked && extRawTargets.length > 0 && !mode) renderMap(); }, 1000);
+let alarmEnabled = localStorage.getItem('radar_alarm_on') === '1';
+let alarmZones = localStorage.getItem('radar_alarm_zones') || '';
+let alertedKeys = JSON.parse(localStorage.getItem('radar_alerted_keys') || '[]');
+let audioCtx = null, sirenTimer = null, wakeLock = null;
+
+function updateAlarmBtnUI() {
+  const btn = document.getElementById('alarm-open-btn');
+  if (!btn) return;
+  if (alarmEnabled && alarmZones.trim()) { btn.className = 'alarm-btn active'; btn.innerText = '🚨 Тревога: ВКЛ'; }
+  else { btn.className = 'alarm-btn'; btn.innerText = '🔕 Тревога'; }
+}
+async function requestWakeLock() {
+  try { if ('wakeLock' in navigator && alarmEnabled) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') requestWakeLock(); });
+function openAlarmModal() {
+  document.getElementById('alarm-zones').value = alarmZones;
+  document.getElementById('alarm-modal').style.display = 'block';
+}
+function playSirenPulse() {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    const now = audioCtx.currentTime;
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.linearRampToValueAtTime(980, now + 0.45);
+    osc.frequency.linearRampToValueAtTime(520, now + 0.9);
+    gain.gain.setValueAtTime(0.28, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.95);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 0.95);
+    if (navigator.vibrate) navigator.vibrate([400, 150, 400]);
+  } catch (e) {}
+}
+function toggleAlarm(state) {
+  alarmZones = document.getElementById('alarm-zones').value.trim();
+  alarmEnabled = state && alarmZones.length > 0;
+  localStorage.setItem('radar_alarm_on', alarmEnabled ? '1' : '0');
+  localStorage.setItem('radar_alarm_zones', alarmZones);
+  updateAlarmBtnUI();
+  document.getElementById('alarm-modal').style.display = 'none';
+  if (alarmEnabled) { playSirenPulse(); requestWakeLock(); checkAlarmTriggers(); }
+  else if (wakeLock) { try { wakeLock.release(); wakeLock = null; } catch (e) {} }
+}
+function testFullAlarm() {
+  document.getElementById('alarm-modal').style.display = 'none';
+  document.getElementById('alarm-banner-text').innerHTML = '<b>Тестовая проверка сигнала</b><br>Так сработает сирена и визуальное оповещение при угрозе в выбранном вами районе.';
+  document.getElementById('alarm-banner').style.display = 'flex';
+  if (!sirenTimer) { playSirenPulse(); sirenTimer = setInterval(playSirenPulse, 1100); }
+}
+function stopAlarmBanner() {
+  clearInterval(sirenTimer); sirenTimer = null;
+  document.getElementById('alarm-banner').style.display = 'none';
+}
+function checkAlarmTriggers() {
+  if (!alarmEnabled || !alarmZones.trim()) return;
+  const zones = alarmZones.toLowerCase().replace(/ё/g, 'е').split(',').map(s => s.trim()).filter(Boolean);
+  if (!zones.length) return;
+  let hitText = null;
+  (radarData.points || []).forEach(pt => {
+    if (pt.state !== 'fresh' && pt.state !== 'missile') return;
+    if (pt.state === 'missile' && pt.missile_phase !== 'fresh') return;
+    const hay = `${pt.loc} ${pt.text}`.toLowerCase().replace(/ё/g, 'е');
+    if (hay.includes('отбой') || hay.includes('снятие')) return;
+    if (zones.some(z => hay.includes(z))) {
+      const key = `${pt.ts}_${pt.loc}_${pt.state}`;
+      if (!alertedKeys.includes(key)) {
+        alertedKeys.push(key);
+        if (alertedKeys.length > 150) alertedKeys.shift();
+        localStorage.setItem('radar_alerted_keys', JSON.stringify(alertedKeys));
+        hitText = `<b>${pt.loc}</b> (${pt.ts})<br>${pt.text}`;
+      }
+    }
+  });
+  if (hitText) {
+    document.getElementById('alarm-banner-text').innerHTML = hitText;
+    document.getElementById('alarm-banner').style.display = 'flex';
+    if (!sirenTimer) { playSirenPulse(); sirenTimer = setInterval(playSirenPulse, 1100); }
+  }
+}
+updateAlarmBtnUI();
+if (alarmEnabled) requestWakeLock();
+setInterval(checkAlarmTriggers, 15000);
+</script>
+<div id="info-modal" onclick="if(event.target===this)this.style.display='none'" style="position:fixed;inset:0;z-index:12000;background:rgba(0,0,0,0.82);display:none;align-items:center;justify-content:center;padding:16px;">
+  <div style="background:#161b22;border:1px solid #38bdf8;border-radius:10px;max-width:460px;width:100%;padding:18px 20px;color:#e2e8f0;font-family:sans-serif;box-shadow:0 10px 30px rgba(0,0,0,0.85);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;border-bottom:1px solid #2d3748;padding-bottom:8px;">
+      <b style="color:#38bdf8;font-size:14px;">ℹ️ О карте «Радар ПФО»</b>
+      <button type="button" onclick="document.getElementById('info-modal').style.display='none'" style="background:none;border:none;color:#94a3b8;font-size:16px;cursor:pointer;">✕</button>
+    </div>
+    <div style="font-size:13px;line-height:1.55;color:#cbd5e1;">
+      Все маркеры наносятся по публичной ленте каналов оповещения Локатор России, LPR оповещения, БПЛА по Приволжскому Федеральному Округу. Карта не официальная, составлена исключительно и только на основе публичных данных. Её нельзя использовать для принятия решений, но можно использовать для ознакомления. Для руководства к действиям рекомендуется использовать официальные источники. Карта схематична: показан примерно район тревоги, а не точное online-положение БПЛА.
+    </div>
+    <div style="margin-top:14px;text-align:right;">
+      <button type="button" onclick="document.getElementById('info-modal').style.display='none'" style="background:#0284c7;color:#fff;border:none;border-radius:6px;padding:7px 14px;font-size:12px;font-weight:bold;cursor:pointer;">Понятно</button>
+    </div>
+  </div>
+</div>
+<div id="online-badge" title="Пользователей на карте сейчас" style="position:fixed;bottom:44px;right:12px;z-index:9500;background:rgba(15,23,42,0.82);border:1px solid #334155;border-radius:14px;padding:3px 10px;color:#94a3b8;font-family:monospace;font-size:11px;backdrop-filter:blur(4px);pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,0.45);">
+  👥 Онлайн: <b id="online-cnt" style="color:#38bdf8;">1</b>
+</div>
+<script>
+window.__radarOnlineCb = function(d) {
+  if (d && typeof d.online === "number") {
+    var el = document.getElementById("online-cnt");
+    if (el) el.textContent = d.online;
+  }
+};
+(function(){
+  var GAS_URL = "https://script." + "google." + "com/macros/s/AKfycbxbG__SMyx7HYOboc2MP4ueemVcsgOlXql3UbYoyl-cSSHaioYaqxb_pCYqv3HHbkHw/exec";
+  var sid = "";
+  try {
+    sid = sessionStorage.getItem("radar_pfo_sid");
+    if (!sid) {
+      sid = "u_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      sessionStorage.setItem("radar_pfo_sid", sid);
+    }
+  } catch (e) { sid = "u_" + Math.random().toString(36).slice(2, 12); }
+
+  function pingOnline() {
+    if (document.hidden) return;
+    var old = document.getElementById("gas-jsonp-ping");
+    if (old) old.remove();
+    var s = document.createElement("script");
+    s.id = "gas-jsonp-ping";
+    s.src = GAS_URL + "?id=" + encodeURIComponent(sid) + "&callback=__radarOnlineCb&t=" + Date.now();
+    document.body.appendChild(s);
+  }
+  pingOnline();
+  setInterval(pingOnline, 60000);
+})();
+</script>
+</body>
