@@ -30,7 +30,7 @@
   .mk-faded { width:10px; height:10px; background:#7fd67f; border:1.5px solid #fff; border-radius:50%; opacity:0.55; }
   .mk-ext { width:12px; height:12px; background:#00bfff; border:2px solid #fff; border-radius:50%; box-shadow:0 0 12px #00bfff; animation:pulse 1.4s infinite; }
   .mk-ext-lbl { position:absolute; left:14px; top:-6px; color:#00bfff; font-size:11px; font-weight:bold; text-shadow:0 0 4px #000; white-space:nowrap; pointer-events:none; }
-  .mk-box { width:36px; height:36px; border:1px dashed #00ff00; border-radius:2px; box-sizing:border-box; animation:boxPulse 1.6s ease-in-out infinite; } @keyframes boxPulse { 0%,100% { opacity:1; box-shadow:0 0 4px rgba(0,255,0,0.4); } 50% { opacity:0.45; box-shadow:0 0 12px rgba(0,255,0,0.95); } }
+  .mk-box { width:36px; height:36px; border:1px dashed #00ff00; border-radius:2px; box-sizing:border-box; animation:boxPulse 1.6s ease-in-out infinite; } @keyframes boxPulse { 0%,100% { opacity:1; } 50% { opacity:0.45; } } 50% { opacity:0.45; box-shadow:0 0 12px rgba(255,214,0,0.85); } }
   .mk-box.missile { border-color:#ff1e1e; box-shadow:0 0 8px rgba(255,30,30,0.6); }
   .mk-box.medium { border-color:#ff9900; }
   .mk-box.faded { border-color:rgba(145,238,145,0.45); animation:none; }
@@ -539,4 +539,5 @@ window.__radarOnlineCb = function(d) {
 })();
 </script>
 </body>
+
 
