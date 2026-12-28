@@ -220,9 +220,10 @@ def main():
         if not locations:
             continue
         if is_cancel:
+            c_is_missile = ("ракетн" in text_lower)
             for (lat, lon, loc_name) in locations:
                 rad_km = 130.0 if any(w in text_lower for w in ("област", "край", "республик", "крым", "лнр", "днр")) else 25.0
-                cancel_events.append((lat, lon, rad_km, post_dt))
+                cancel_events.append((lat, lon, rad_km, post_dt, c_is_missile))
             continue
         if not (is_bpla_or_missile or is_alert):
             continue
@@ -232,10 +233,19 @@ def main():
                 locations = specific_locs
 
         is_missile_alert = (not is_bpla_or_missile) and ("ракетн" in text_lower)
+        bpla_stage = None
+        bpla_stage_label = ""
         if not is_bpla_or_missile:
-            f_lim = 45 if is_missile_alert else 90
-            m_lim = 90 if is_missile_alert else 180
-            state = "fresh" if age_min <= f_lim else ("medium" if age_min <= m_lim else "faded")
+            if is_missile_alert:
+                state = "fresh" if age_min <= 45 else ("medium" if age_min <= 90 else "faded")
+            else:
+                if age_min > 240.0:
+                    state = "faded"
+                    bpla_stage = "faded"
+                    bpla_stage_label = "Архив (> 4 ч)"
+                else:
+                    state = "fresh"
+                    bpla_stage, bpla_stage_label = classify_bpla_alert_stage(raw_text)
         else:
             state = "fresh" if age_min <= 30 else ("medium" if age_min <= 60 else "faded")
 
@@ -249,20 +259,32 @@ def main():
         if is_bpla_or_missile and not is_missile:
             first_lat, first_lon, first_loc = locations[0]
             tracker.process_fix(post_dt.timestamp(), first_loc, first_lat, first_lon, raw_text, locations, is_killed=is_killed)
-        st_label = "Цель поражена / Сбито" if is_killed else ("Ракета" if is_missile else ("Активна" if state == "fresh" else ("30-60 мин" if state == "medium" else "Архив")))
+        if not is_bpla_or_missile:
+            if state == "faded":
+                st_label = "Архив (> 4 ч)"
+            elif is_missile_alert:
+                st_label = "Ракетная опасность"
+            else:
+                st_label = bpla_stage_label or "Опасность по БПЛА"
+        else:
+            st_label = "Цель поражена / Сбито" if is_killed else ("Ракета" if is_missile else ("Активна" if state == "fresh" else ("30-60 мин" if state == "medium" else "Архив")))
         for (lat, lon, loc_name) in locations:
             if (loc_name, t_hm) in seen_pts:
                 continue
             seen_pts.add((loc_name, t_hm))
-            payload.append({"lat": round(lat, 4), "lon": round(lon, 4), "state": state, "missile_phase": missile_phase, "is_target": is_bpla_or_missile, "is_missile_alert": is_missile_alert, "loc": loc_name, "ts": t_full, "_dt": post_dt, "status": st_label, "text": raw_text[:350]})
+            payload.append({"lat": round(lat, 4), "lon": round(lon, 4), "state": state, "bpla_stage": bpla_stage, "missile_phase": missile_phase, "is_target": is_bpla_or_missile, "is_missile_alert": is_missile_alert, "loc": loc_name, "ts": t_full, "_dt": post_dt, "status": st_label, "text": raw_text[:350]})
 
     if cancel_events:
         for p in payload:
             if p.get("is_target", True):
                 continue
-            for (clat, clon, rad_km, c_dt) in cancel_events:
+            p_is_m = bool(p.get("is_missile_alert", False))
+            for (clat, clon, rad_km, c_dt, c_is_m) in cancel_events:
+                if p_is_m != c_is_m:
+                    continue
                 if haversine_km(p["lat"], p["lon"], clat, clon) <= rad_km and p["_dt"] <= c_dt:
                     p["state"] = "faded"
+                    p["bpla_stage"] = "faded"
                     p["status"] = "Отбой (Архив)"
                     break
 
@@ -270,11 +292,29 @@ def main():
     boxes_raw = [p for p in payload if not p.get("is_target", True)]
     boxes_merged = {}
     st_rank = {"fresh": 0, "medium": 1, "faded": 2}
+    stg_rank = {"alarm": 0, "danger": 1, "attention": 2, "faded": 3, None: 4}
+    def _box_prio(item):
+        sr = st_rank.get(item.get("state"), 2)
+        if item.get("is_missile_alert") and sr < 2:
+            return (0, sr, 0)
+        if sr < 2:
+            return (1, stg_rank.get(item.get("bpla_stage"), 3), sr)
+        return (2, 3, sr)
     for bp in boxes_raw:
         ck = (bp["lat"], bp["lon"])
         prev = boxes_merged.get(ck)
-        if prev is None or (st_rank.get(bp["state"], 2), 0 if bp["is_missile_alert"] else 1) < (st_rank.get(prev["state"], 2), 0 if prev["is_missile_alert"] else 1):
-            boxes_merged[ck] = bp
+        if prev is None:
+            boxes_merged[ck] = dict(bp)
+        else:
+            if _box_prio(bp) < _box_prio(prev):
+                prev["state"] = bp["state"]
+                prev["bpla_stage"] = bp.get("bpla_stage")
+                prev["is_missile_alert"] = bp["is_missile_alert"]
+                prev["status"] = bp["status"]
+                prev["ts"] = bp["ts"]
+                prev["_dt"] = bp["_dt"]
+            if bp["text"] not in prev["text"]:
+                prev["text"] = bp["text"] + " | " + prev["text"]
 
     final_pts = targets + list(boxes_merged.values())
     final_pts.sort(key=lambda x: x["_dt"], reverse=True)
@@ -299,6 +339,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
