@@ -53,9 +53,19 @@ def is_kill_event(text: str) -> bool:
 
 def is_cancel_alert_text(text):
     t = str(text or "").lower().replace("ё", "е")
-    if "без отбоя" in t or "ждем отбоя" in t or "ожидайте отбоя" in t:
+    if any(p in t for p in ("без отбоя", "ждем отбоя", "ожидайте отбоя", "опасность сохраняется", "угроза сохраняется", "тревога сохраняется")):
         return False
     return any(k in t for k in ("отбой", "снятие опасности", "снятие угрозы", "опасность отменена", "тревога отменена"))
+
+def classify_bpla_alert_stage(text: str):
+    t = (text or "").lower().replace("ё", "е")
+    if any(w in t for w in ("тревога", "особое внимание", "к окнам не подходим", "массовой атаке", "массовый пролет", "работа пво")):
+        return "alarm", "Тревога по БПЛА"
+    if any(w in t for w in ("опасность по бпла", "беспилотная опасность", "опасность атаки бпла", "опасность по бпла сохраняется", "опасно по бпла")):
+        return "danger", "Опасность по БПЛА"
+    if any(w in t for w in ("внимание", "приготовиться", "ожидаем повторные", "повышенного внимания")):
+        return "attention", "Внимание по БПЛА"
+    return "danger", "Опасность по БПЛА"
 
 def should_skip_if_pc_alive():
     if not os.path.exists(STATE_FILE):
@@ -339,6 +349,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
